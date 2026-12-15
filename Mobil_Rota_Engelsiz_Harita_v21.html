@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
+<title>Günlük Kamyonet Dağıtım Rotası</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}
+body{margin:0;background:#f8fafc;display:flex;flex-direction:column;height:100vh;overflow:hidden;}
+header{background:#0f172a;color:#fff;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:6px;z-index:1001;}
+.stats{background:#1e293b;color:#fff;display:grid;grid-template-columns:repeat(3,1fr);padding:6px 10px;font-size:12px;text-align:center;border-top:1px solid rgba(255,255,255,0.1);z-index:1001;}
+.stats b{display:block;font-size:14px;color:#38bdf8;}
+.map-box{position:relative;height:50vh;width:100%;overflow:hidden;background:#e2e8f0;}
+.rotator{width:100%;height:100%;position:absolute;top:0;left:0;transition:transform 0.35s ease-out;transform-origin:center center;}
+.rotator.hu-exp{width:146%;height:146%;top:-23%;left:-23%;}
+#map{width:100%;height:100%;}
+.hud-badge{position:absolute;bottom:8px;left:8px;right:8px;z-index:1000;background:rgba(15,23,42,0.92);color:#fff;padding:7px 10px;border-radius:10px;font-size:11px;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:6px;}
+.list{flex:1;padding:10px;overflow-y:auto;}
+.card{background:#fff;padding:11px;margin-bottom:8px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,0.08);display:flex;justify-content:space-between;align-items:center;gap:8px;}
+.card.done{opacity:0.45;text-decoration:line-through;}
+button{border:none;padding:8px 10px;border-radius:6px;font-weight:700;cursor:pointer;font-size:12px;}
+.nav-arrow{width:38px;height:38px;display:flex;align-items:center;justify-content:center;}
+.pulse{position:absolute;width:34px;height:34px;border-radius:50%;background:rgba(37,99,235,0.35);animation:pulse 1.6s infinite;}
+@keyframes pulse{0%{transform:scale(0.8);opacity:0.95;}100%{transform:scale(2.1);opacity:0;}}
+.nav-pop{min-width:210px;}
+.nav-pop-t{font-weight:800;font-size:14px;color:#0f172a;margin-bottom:3px;}
+.nav-pop-a{font-size:12px;color:#475569;margin-bottom:8px;line-height:1.35;}
+.nav-pop-l{font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;margin-bottom:5px;display:block;}
+.nav-grid{display:grid;grid-template-columns:1fr;gap:5px;}
+.nav-btn{display:flex;align-items:center;justify-content:center;gap:6px;padding:8px 10px;border-radius:7px;font-size:12.5px;font-weight:700;text-decoration:none !important;color:#fff !important;}
+.c-gm{background:#2563eb;}
+.c-yn{background:#dc2626;}
+.c-ap{background:#1e293b;}
+.mini-links{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;}
+.mini-links a{font-size:11px;padding:4px 7px;border-radius:5px;color:#fff;text-decoration:none;font-weight:700;}
+.modal-bg{display:none;position:fixed;inset:0;background:rgba(15,23,42,0.8);z-index:9999;align-items:center;justify-content:center;padding:15px;}
+.modal-box{background:#fff;border-radius:12px;padding:18px;max-width:400px;width:100%;}
+.modal-box h3{margin:0 0 8px 0;color:#dc2626;font-size:16px;}
+.modal-box p,.modal-box li{font-size:13px;color:#334155;line-height:1.4;}
+</style>
+</head>
+<body>
+<header>
+    <span style="font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🚚 Günlük Kamyonet Dağıtım Rotası</span>
+    <div style="display:flex;gap:5px;flex-shrink:0;">
+        <button onclick="switchTile()" style="background:#334155;color:#fff;" title="Harita Stili">🗺️</button>
+        <button id="huBtn" onclick="toggleHU()" style="background:#334155;color:#fff;">🧭 Head-Up</button>
+        <button onclick="reqGps(true)" style="background:#2563eb;color:#fff;">📍 Konumum</button>
+    </div>
+</header>
+<div class="stats">
+    <div>Kalan Mesafe<b id="sDist">0.0 km</b></div>
+    <div>Tahmini Süre<b id="sEta">0 dk</b></div>
+    <div>Kalan Durak<b id="sLeft">0 / 0</b></div>
+</div>
+<div class="map-box">
+    <div class="hud-badge"><span id="hud">📡 Konum için "📍 Konumum" dokunun</span><span id="spdHud">0 km/s</span></div>
+    <div class="rotator" id="rotator"><div id="map"></div></div>
+</div>
+<div class="list" id="list"></div>
+
+<div class="modal-bg" id="iosHelp">
+    <div class="modal-box">
+        <h3>⚠️ iPhone (iOS) Konum İzni Uyarısı</h3>
+        <p>iPhone cihazlarda Safari, telefondan doğrudan açılan yerel (<code>file://</code>) HTML dosyalarına güvenlik sebebiyle konum erişimi vermeyebilir.</p>
+        <ol style="padding-left:18px;margin:8px 0;">
+            <li><b>Ayarlar &gt; Gizlilik ve Güvenlik &gt; Konum Servisleri &gt; Safari Web Siteleri</b> kısmından <b>"Uygulamayı Kullanırken"</b> ve <b>"Tam Konum"</b> seçeneklerini açın.</li>
+            <li>Dosyayı <b>Safari</b> üzerinden açıp <b>"📍 Konumum"</b> butonuna dokunun.</li>
+        </ol>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+            <button onclick="document.getElementById('iosHelp').style.display='none'" style="background:#e2e8f0;color:#1e293b;">Kapat</button>
+            <button onclick="document.getElementById('iosHelp').style.display='none';reqGps(true);" style="background:#2563eb;color:#fff;">Tekrar Dene</button>
+        </div>
+    </div>
+</div>
+
+<script>
+let stops = [{"name":"GULER GURME","addr":"GULBAHAR CADDESI NO:2","lng":28.81505667,"lat":41.030655,"delivered":false},{"name":"GUL MARKET","addr":"BAGLAR MAH. KOCMAN CADDESI GUL SOKAK NO:41/A","lng":28.81903242,"lat":41.02953619,"delivered":false},{"name":"SEFER YUCE","addr":"BAGLAR MH.FATIH CD.ISIK SK. NO 123","lng":28.81935167,"lat":41.028235,"delivered":false},{"name":"EMIROGLU MARKET","addr":"BAGLAR MAH.ATATURK CAD.UNVERDI SOK.NO:6/C","lng":28.82579433,"lat":41.02674287,"delivered":false},{"name":"SNC MARKET & SARKUTERI","addr":"BAGLAR MAH.49.SK. A GIRISI NO:39  B GIRISI NO:13-15 B","lng":28.82585833,"lat":41.02661833,"delivered":false},{"name":"ROYAL SUPERMARKET","addr":"BAGLAR MAHALLESI 44 SK NO53/A","lng":28.82562167,"lat":41.02567333,"delivered":false},{"name":"GUNES CAFE","addr":"BAGLAR MAH 49.SK GUNESLI KONUTLARI E BLOK NO 38/1 BAGCILAR ISTANBUL","lng":28.82538667,"lat":41.02508333,"delivered":false},{"name":"SERBEST MARKET","addr":"BAGLAR MAH. ATATURK CAD. NO:50/A","lng":28.82910333,"lat":41.02608,"delivered":false},{"name":"KLAS CAFE","addr":"HURRIYET MAH ATATURK CAD N:67","lng":28.82901381,"lat":41.02573975,"delivered":false},{"name":"DOGAN BUFE","addr":"BARBAROS MAH .MAHMUTBEY YOLU 104 BAGCILAR","lng":28.83061132,"lat":41.02362178,"delivered":false},{"name":"OZLEM KURUYEMIS","addr":"HURRIYET MAH.MENDERES CAD. NO:63 GUNESLI","lng":28.830455,"lat":41.02493,"delivered":false},{"name":"DEMIR MARKET","addr":"HURRIYET MAH MENDERES CADDESI NO:88/A BAGCILAR ISTANBUL","lng":28.83076167,"lat":41.02581667,"delivered":false},{"name":"CAYCUMA VE CEVRE KOYLERI","addr":"HURRIYET MAHALLESI  GOKMEN SK NO:9/A BAGCILAR /ISTANBUL","lng":28.83094333,"lat":41.025985,"delivered":false},{"name":"NAZAR CAFE","addr":"HURRIYET MAH.MENDERES CAD.SEN SOK.NO 6 BAGCILAR","lng":28.83056629,"lat":41.02636073,"delivered":false},{"name":"CICEK KURUYEMIS","addr":"HURRIYET MAH.MENDERES CAD.NO:56/1 GUNESLI","lng":28.830825,"lat":41.02754,"delivered":false},{"name":"CANMAR MARKET","addr":"HURRIYET MAH GAZI OSMAN PASA CAD NO 27 A BAGCILAR IST","lng":28.83210333,"lat":41.02795333,"delivered":false},{"name":"BAGCILAR GUNESLI ESNAFLAR","addr":"HURRIYET MAH.95.SK YESIL APT NO:10/A BAGCILAR / ISTANBUL","lng":28.83079167,"lat":41.02985333,"delivered":false},{"name":"THE CAFES-SENAI AYDIN","addr":"HURRIYET MH MENDERES CD NO: 17/B","lng":28.82980557,"lat":41.02942009,"delivered":false},{"name":"BEREKET DONER (IST-BAGCILAR GUNESLI)","addr":"BAGLAR MH ATATURK CD ATADAN APT NO:16/A","lng":28.82835533,"lat":41.02950458,"delivered":false},{"name":"KARADAG MARKET","addr":"HURRIYET MAH MENDERES CD NO:10/A","lng":28.82824833,"lat":41.03039167,"delivered":false},{"name":"AYCE MINI MARKET","addr":"HURRIYET MAH. ATATURK CAD. NO:13-15E","lng":28.82762667,"lat":41.03041667,"delivered":false},{"name":"MEMO ISKEMBE  (OSMAN AVCI)","addr":"BAGLAR MH ATATURK CD NO:8/A BAGCILAR IST","lng":28.82733844,"lat":41.03082703,"delivered":false},{"name":"MIDYECI NACI","addr":"GUNESLI MH CUMHURIYET CD ELIT KONAKLARI 36 E BAGCILAR IST","lng":28.82890075,"lat":41.03102116,"delivered":false},{"name":"SUADIYE MARMARIS BUFE","addr":"GUNESLI HURRIYET MAH. CUMHURIYET CAD.  NO31/33A","lng":28.82980339,"lat":41.03096717,"delivered":false},{"name":"YESILCAM KAHVESI GUNESLI","addr":"HURRIYET MAH CUMHURIYET CAD A BLOK NO 27","lng":28.83009701,"lat":41.0308881,"delivered":false},{"name":"PANDORA KAFE RES.","addr":"GUNESLI MAH. CUMHURIYET CAD. NO:22/A","lng":28.83031833,"lat":41.03091167,"delivered":false},{"name":"KIREMIT PIDE LAHMACUN","addr":"HURRIYET MH CUMHURIYET CD NO 19/H BAGCILAR ISTANBUL","lng":28.83155513,"lat":41.03101324,"delivered":false},{"name":"VIKINGS E SPOR","addr":"HURRIYET MH CUMHURIYET CD B BLOK 19 G","lng":28.83176979,"lat":41.03113842,"delivered":false},{"name":"PASA DONER (GUNESLI)","addr":"GUNESLI MH KIRAZLI CD NO:21/B BAGCILAR ISTANBUL","lng":28.83014831,"lat":41.03294791,"delivered":false},{"name":"KISMET PIDE SALONU","addr":"GUNESLI MAH 1257 SK.NO3A BAGCILAR","lng":28.82912354,"lat":41.03252131,"delivered":false},{"name":"DONERCI EYUP USTA","addr":"GUNESLI MAH.KIRAZLI CAD NO: 37/A","lng":28.82900667,"lat":41.03241,"delivered":false},{"name":"ILHAN BOZYEL","addr":"GUNESLI MAH 1251 SK NO: 2/C  BAGCILAR/ISTANBUL","lng":28.828955,"lat":41.03218667,"delivered":false},{"name":"SEYRI TERAS","addr":"GUNESLI MEYDAN ABC PLAZA 9.KAT NO 2 /91","lng":28.82754682,"lat":41.0320295,"delivered":false},{"name":"MERSIN TANTUNI","addr":"GUNESLI MH KIRAZLI CD NO:56/H BAGCILAR ISTANBUL","lng":28.82780707,"lat":41.03194082,"delivered":false},{"name":"COSS DONER","addr":"GUNESLI MH KIRAZLI CD NO 56G BAGCILAR ISTANBUL","lng":28.82788612,"lat":41.03184187,"delivered":false},{"name":"DURUM DUNYASI","addr":"HURRIYET MH CUMHURIYET CD NO 43C BAGCILAR ISTANBUL","lng":28.82799977,"lat":41.03137567,"delivered":false},{"name":"HALIL IBRAHIM SOFRASI","addr":"BAGLAR MAH  ATATURK CAD. NO:4B","lng":28.82693561,"lat":41.03126361,"delivered":false},{"name":"PEYNIRCI UNAL","addr":"GUNESLI MAHALLESI USKUP CADDESI NO 30 A BAGCILAR ISTANBUL","lng":28.82646833,"lat":41.03409333,"delivered":false},{"name":"AYGUL KURUYEMIS","addr":"GUNESLI MAH.USKUP CAD.NO:31/C","lng":28.82640579,"lat":41.03442618,"delivered":false},{"name":"SINOP MARKET","addr":"GUNESLI MH. 1336 SK. ADIL APT NO:10/A","lng":28.82579833,"lat":41.03434667,"delivered":false},{"name":"BOZKUS GIDA","addr":"EVREN MH.F.CAKMAK CD.18.SK.NO.27/C BAGCILAR ISTANBUL","lng":28.82287833,"lat":41.03404333,"delivered":false},{"name":"OZDAG SUPERMARKET","addr":"15 TEMMUZ MAH. FEVZI CAKMAK CAD. NO:79","lng":28.822485,"lat":41.03424333,"delivered":false},{"name":"YAYLA GRUP SUPERMARKET","addr":"15 TEMMUZ MH. 1408 SK NO:21/A BAGCILAR","lng":28.82233333,"lat":41.03775,"delivered":false},{"name":"ELIF EKMEK FABRIKASI","addr":"GUNESLI MERKEZ MH FEVZI CAKMAK MAH GUMUS SK NO 2/A","lng":28.82347817,"lat":41.03691504,"delivered":false},{"name":"AYGUL KURUYEMIS","addr":"GUNESLI MAH.EVREN CAD.NO 65 GUNESLI ISTANBUL","lng":28.82677235,"lat":41.036537,"delivered":false},{"name":"DOGRU GIDA","addr":"GUNESLI MH. USKUP CD. 1324 SK. NO:8/B BAGCILAR ISTANBUL","lng":28.827165,"lat":41.03724,"delivered":false},{"name":"HAS KOYLU MARKET","addr":"GUNESLI MAH 1286. SKNO 47A BAGCILAR ISTANBUL","lng":28.83041333,"lat":41.03680667,"delivered":false},{"name":"OZTAS GIDA - EYUP TAS","addr":"GUNESLI MAH 1312 SOK NO: 14/C","lng":28.82892,"lat":41.04004,"delivered":false},{"name":"CAN MARKET 2","addr":"GUNESLI MH. 1306 SK. A BLOK NO 1/2A BAGCILAR ISTANBUL","lng":28.82988833,"lat":41.04102667,"delivered":false},{"name":"TURAN BUFE","addr":"GUNESLI MAH.GAYE SOK. NO.5 BAGCILAR","lng":28.83083039,"lat":41.04177956,"delivered":false},{"name":"EVREN GIDA","addr":"GUNESLI MAH EVREN CAD NO 9 16/ 1 SOK BAGCILAR ISTANBUL","lng":28.82796527,"lat":41.04294776,"delivered":false},{"name":"CADDE MARKET","addr":"15 TEMMUZ MH. FEVZI CAKMAK CD. 85B BAGCILAR","lng":28.82521167,"lat":41.04053,"delivered":false},{"name":"SEFA MARKET","addr":"EVREN MH.FEVZI CAKMAK CD.NO 9 BAGCILAR","lng":28.82482265,"lat":41.04099229,"delivered":false},{"name":"AYDIN SUPERMARKET","addr":"15 TEMMUZ MAHALLESI SABIA CAD NO: 11","lng":28.82106,"lat":41.04319667,"delivered":false},{"name":"ARHAN TEKEL","addr":"15 TEMMUZ MAH. BAHAR CAD. NUROL PARK E BLOK NO:45","lng":28.81542833,"lat":41.04169167,"delivered":false}];
+const depot = [41.019560, 28.791140];
+const avgSpeed = 35;
+const map = L.map('map', {zoomControl:true}).setView(depot, 12);
+
+const tiles = [
+    { u: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', o: { subdomains:'abcd', maxZoom:20, attribution:'© OSM © CARTO' } },
+    { u: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', o: { maxZoom:19, attribution:'© Esri' } },
+    { u: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', o: { maxZoom:19, attribution:'© Esri' } }
+];
+let tIdx = 0, curTile = L.tileLayer(tiles[0].u, tiles[0].o).addTo(map);
+function switchTile(){ tIdx=(tIdx+1)%tiles.length; map.removeLayer(curTile); curTile=L.tileLayer(tiles[tIdx].u, tiles[tIdx].o).addTo(map); }
+
+const mLayer = L.layerGroup().addTo(map);
+const rLayer = L.layerGroup().addTo(map);
+let uMarker, uCircle, uCoords, prevC, heading = 0, speedKmh = 0, headUp = false, wId = null;
+
+function navLinks(t, lat, lng){
+    const q = encodeURIComponent(t);
+    return {
+        gm: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`,
+        yn: `https://yandex.com.tr/harita/?rtext=~${lat}%2C${lng}&rtt=auto`,
+        ap: `https://maps.apple.com/?daddr=${lat},${lng}&q=${q}&dirflg=d`
+    };
+}
+function popHTML(t, a, lat, lng){
+    const u = navLinks(t, lat, lng);
+    return `<div class="nav-pop">
+        <div class="nav-pop-t">${t}</div>
+        <div class="nav-pop-a">${a}</div>
+        <span class="nav-pop-l">🧭 Navigasyon Uygulaması Seçin:</span>
+        <div class="nav-grid">
+            <a href="${u.gm}" target="_blank" rel="noopener" class="nav-btn c-gm">🗺️ Google Haritalar (Maps)</a>
+            <a href="${u.yn}" target="_blank" rel="noopener" class="nav-btn c-yn">🅰️ Yandex Navi / Harita</a>
+            <a href="${u.ap}" target="_blank" rel="noopener" class="nav-btn c-ap">🍎 Apple Haritalar</a>
+        </div>
+    </div>`;
+}
+
+function getDir(d){ return ['K','KD','D','GD','G','GB','B','KB'][Math.round(d/45)%8]; }
+function bearing(a,b){
+    const r=x=>x*Math.PI/180, d=x=>x*180/Math.PI, dL=r(b[1]-a[1]);
+    const y=Math.sin(dL)*Math.cos(r(b[0])), x=Math.cos(r(a[0]))*Math.sin(r(b[0]))-Math.sin(r(a[0]))*Math.cos(r(b[0]))*Math.cos(dL);
+    return (d(Math.atan2(y,x))+360)%360;
+}
+function arrowIc(d){
+    return L.divIcon({className:'',html:`<div class="nav-arrow" style="transform:rotate(${d}deg)"><div class="pulse"></div><svg width="32" height="32" viewBox="0 0 36 36" style="z-index:2"><polygon points="18,2 32,32 18,24 4,32" fill="#2563eb" stroke="#fff" stroke-width="2.5"/></svg></div>`,iconSize:[38,38],iconAnchor:[19,19]});
+}
+function applyRot(){
+    const rot = document.getElementById('rotator');
+    if(headUp){ rot.classList.add('hu-exp'); rot.style.transform=`rotate(${-heading}deg)`; if(uCoords) map.setView(uCoords, Math.max(map.getZoom(),16)); }
+    else { rot.classList.remove('hu-exp'); rot.style.transform='rotate(0deg)'; }
+    if(uMarker) uMarker.setIcon(arrowIc(heading));
+    document.getElementById('spdHud').textContent = `${Math.round(heading)}° (${getDir(heading)}) • ${speedKmh} km/s`;
+}
+async function reqCompass(){
+    if(typeof DeviceOrientationEvent!=='undefined' && typeof DeviceOrientationEvent.requestPermission==='function'){
+        try{ const r=await DeviceOrientationEvent.requestPermission(); if(r==='granted') window.addEventListener('deviceorientation',onOri,true); }catch(e){}
+    } else {
+        window.addEventListener('deviceorientationabsolute',onOri,true);
+        window.addEventListener('deviceorientation',onOri,true);
+    }
+}
+function onOri(e){
+    if(speedKmh>5) return;
+    let h = (typeof e.webkitCompassHeading!=='undefined' && e.webkitCompassHeading!==null) ? e.webkitCompassHeading : (e.alpha!==null ? 360-e.alpha : null);
+    if(h!==null && !isNaN(h)){ heading=(h+360)%360; applyRot(); }
+}
+function toggleHU(){
+    reqCompass();
+    headUp=!headUp;
+    const b=document.getElementById('huBtn');
+    b.style.background=headUp?'#16a34a':'#334155';
+    b.textContent=headUp?'🧭 Head-Up: AÇIK':'🧭 Head-Up';
+    if(headUp && uCoords) map.setView(uCoords,16);
+    setTimeout(()=>{ map.invalidateSize(); applyRot(); },250);
+}
+function onPos(p, focus){
+    const c=[p.coords.latitude, p.coords.longitude];
+    const acc=Math.round(p.coords.accuracy||20);
+    if(p.coords.speed!==null && !isNaN(p.coords.speed)) speedKmh=Math.round(p.coords.speed*3.6);
+    if(p.coords.heading!==null && !isNaN(p.coords.heading) && speedKmh>3) heading=p.coords.heading;
+    else if(prevC && dist(prevC,c)>0.004) heading=bearing(prevC,c);
+    prevC=c; uCoords=c;
+    document.getElementById('hud').textContent=`🟢 Canlı GPS (±${acc}m)`;
+    if(!uMarker){
+        uMarker=L.marker(c,{icon:arrowIc(heading),zIndexOffset:2000}).addTo(map).bindPopup('<b>🚚 Canlı Konumunuz</b>');
+        uCircle=L.circle(c,{radius:acc,color:'#2563eb',fillOpacity:0.12,weight:1}).addTo(map);
+        map.setView(c,15);
+    } else {
+        uMarker.setLatLng(c); uCircle.setLatLng(c).setRadius(acc);
+        if(focus) map.setView(c,16);
+    }
+    applyRot(); updateStats();
+}
+function reqGps(manual){
+    reqCompass();
+    if(!navigator.geolocation){ document.getElementById('hud').textContent='❌ GPS desteklenmiyor'; return; }
+    document.getElementById('hud').textContent='⏳ Konum aranıyor...';
+    if(wId!==null) navigator.geolocation.clearWatch(wId);
+    let done = false;
+    wId = navigator.geolocation.watchPosition(
+        p => { onPos(p, manual && !done); done = true; },
+        () => {
+            navigator.geolocation.getCurrentPosition(
+                p => onPos(p, manual),
+                err => {
+                    const isFile = window.location.protocol === 'file:';
+                    document.getElementById('hud').textContent = err.code===1
+                        ? (isFile ? '❌ iOS Yerel Dosya Konum Engeli' : '❌ Konum izni kapalı (Ayarlardan açın)')
+                        : '⚠️ GPS sinyali zayıf';
+                    if(manual && err.code===1) document.getElementById('iosHelp').style.display='flex';
+                },
+                {enableHighAccuracy:false, timeout:15000, maximumAge:60000}
+            );
+        },
+        {enableHighAccuracy:true, maximumAge:3000, timeout:15000}
+    );
+}
+
+function dist(a,b){
+    const R=6371, dLat=(b[0]-a[0])*Math.PI/180, dLon=(b[1]-a[1])*Math.PI/180;
+    const x=Math.sin(dLat/2)**2 + Math.cos(a[0]*Math.PI/180)*Math.cos(b[0]*Math.PI/180)*Math.sin(dLon/2)**2;
+    return R*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));
+}
+function updateStats(){
+    const act=stops.filter(s=>!s.delivered);
+    let km=0;
+    if(act.length>0){
+        let prev=uCoords ? uCoords : depot;
+        act.forEach(s=>{ km+=dist(prev,[s.lat,s.lng])*1.28; prev=[s.lat,s.lng]; });
+        km+=dist(prev,depot)*1.28;
+    }
+    const mins=Math.round((km/avgSpeed)*60 + act.length*4);
+    const h=Math.floor(mins/60), m=mins%60;
+    document.getElementById('sDist').textContent=km.toFixed(1)+' km';
+    document.getElementById('sEta').textContent=mins===0?'Bitti':(h>0?h+' sa '+m+' dk':m+' dk');
+    document.getElementById('sLeft').textContent=act.length+' / '+stops.length;
+}
+function render(){
+    const el=document.getElementById('list'); el.innerHTML='';
+    mLayer.clearLayers(); rLayer.clearLayers();
+    L.marker(depot).addTo(mLayer).bindPopup(popHTML('🏭 Merkez / Depo', 'Başlangıç ve Dönüş Noktası', depot[0], depot[1]));
+    let coords=[depot], n=1;
+    stops.forEach((s,i)=>{
+        const u = navLinks(s.name, s.lat, s.lng);
+        el.innerHTML+=`<div class="card ${s.delivered?'done':''}">
+            <div style="flex:1"><b>${s.delivered?'✓':n+'.'} ${s.name}</b><br><small style="color:#64748b">${s.addr}</small>
+            <div class="mini-links">
+                <a href="${u.gm}" target="_blank" rel="noopener" style="background:#2563eb">Google Maps</a>
+                <a href="${u.yn}" target="_blank" rel="noopener" style="background:#dc2626">Yandex Navi</a>
+                <a href="${u.ap}" target="_blank" rel="noopener" style="background:#1e293b">Apple Harita</a>
+            </div></div>
+            <div style="display:flex;gap:4px;">
+                <button onclick="mv(${i},-1)" style="background:#e2e8f0">⬆</button>
+                <button onclick="mv(${i},1)" style="background:#e2e8f0">⬇</button>
+                <button onclick="tg(${i})" style="background:${s.delivered?'#94a3b8':'#16a34a'};color:#fff">${s.delivered?'Geri':'Teslim'}</button>
+            </div></div>`;
+        if(!s.delivered){
+            coords.push([s.lat,s.lng]);
+            const ic=L.divIcon({className:'',html:`<div style="background:#dc2626;color:#fff;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:12px;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,0.35);">${n}</div>`,iconSize:[26,26],iconAnchor:[13,13]});
+            L.marker([s.lat,s.lng],{icon:ic}).addTo(mLayer).bindPopup(popHTML(`${n}. ${s.name}`, s.addr, s.lat, s.lng));
+            n++;
+        }
+    });
+    coords.push(depot);
+    L.polyline(coords,{color:'#2563eb',weight:4}).addTo(rLayer);
+    updateStats();
+}
+function mv(i,d){ if(i+d>=0 && i+d<stops.length){ [stops[i],stops[i+d]]=[stops[i+d],stops[i]]; render(); } }
+function tg(i){ stops[i].delivered=!stops[i].delivered; render(); }
+render();
+reqGps(false);
+</script></body></html>

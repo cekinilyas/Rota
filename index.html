@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Klasör Dosya Listesi</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --text: #0f172a;
+    --muted: #64748b;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --border: #e2e8f0;
+  }
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { margin: 0; padding: 20px; background: var(--bg); color: var(--text); }
+  .container { max-width: 900px; margin: 0 auto; background: var(--card); border-radius: 12px; padding: 24px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); border: 1px solid var(--border); }
+  h1 { margin: 0 0 8px 0; font-size: 22px; }
+  p.desc { margin: 0 0 20px 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; align-items: center; }
+  .btn { background: var(--primary); color: #fff; border: none; padding: 10px 16px; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background 0.2s; }
+  .btn:hover { background: var(--primary-hover); }
+  .btn-secondary { background: #f1f5f9; color: var(--text); border: 1px solid var(--border); }
+  .btn-secondary:hover { background: #e2e8f0; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  input[type="file"] { display: none; }
+  .search-box { flex: 1; min-width: 200px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
+  .stats { font-size: 13px; color: var(--muted); margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
+  th, td { padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  th { background: #f8fafc; font-weight: 600; color: var(--muted); user-select: none; cursor: pointer; }
+  th:hover { color: var(--text); }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: #f8fafc; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; background: #eff6ff; color: var(--primary); text-transform: uppercase; }
+  .empty { text-align: center; padding: 40px 20px; color: var(--muted); }
+  .toast { position: fixed; bottom: 20px; right: 20px; background: #0f172a; color: #fff; padding: 10px 18px; border-radius: 8px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+  .toast.show { opacity: 1; }
+  .checkbox-label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <h1>Klasör Dosya Listesi</h1>
+  <p class="desc">Tarayıcı güvenlik kuralları gereği bulunduğu klasörü otomatik okuyamadığı için aşağıdaki butondan klasörü seçerek içindeki tüm dosyaları anında listeleyebilirsiniz.</p>
+  
+  <div class="controls">
+    <label class="btn" for="folderInput">📁 Klasör Seç</label>
+    <input type="file" id="folderInput" webkitdirectory directory multiple>
+    
+    <input type="text" id="searchInput" class="search-box" placeholder="Dosya adı veya uzantı ara..." disabled>
+    
+    <button id="copyBtn" class="btn btn-secondary" disabled>📋 İsimleri Kopyala</button>
+    <button id="copyLinksBtn" class="btn btn-secondary" disabled>🔗 HTML Link Olarak Kopyala</button>
+  </div>
+
+  <div class="stats">
+    <span id="statText">Henüz klasör seçilmedi.</span>
+    <label class="checkbox-label">
+      <input type="checkbox" id="includeSubfolders" checked> Alt klasörleri dahil et
+    </label>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th data-sort="name">Dosya Adı ↕</th>
+          <th data-sort="ext">Uzantı ↕</th>
+          <th data-sort="size">Boyut ↕</th>
+          <th data-sort="path">Konum ↕</th>
+        </tr>
+      </thead>
+      <tbody id="fileList">
+        <tr><td colspan="4" class="empty">Dosyaları görmek için yukarıdaki <b>Klasör Seç</b> butonuna tıklayın.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div id="toast" class="toast">Panoya kopyalandı!</div>
+
+<script>
+  const folderInput = document.getElementById('folderInput');
+  const searchInput = document.getElementById('searchInput');
+  const fileList = document.getElementById('fileList');
+  const statText = document.getElementById('statText');
+  const copyBtn = document.getElementById('copyBtn');
+  const copyLinksBtn = document.getElementById('copyLinksBtn');
+  const includeSubfolders = document.getElementById('includeSubfolders');
+  const toast = document.getElementById('toast');
+
+  let allFiles = [];
+  let filteredFiles = [];
+  let sortCol = 'name';
+  let sortAsc = true;
+
+  function formatSize(bytes) {
+    if (bytes === 0) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  }
+
+  function showToast(msg) {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    setTimeout(() => toast.classList.remove('show'), 2500);
+  }
+
+  folderInput.addEventListener('change', (e) => {
+    const files = Array.from(e.target.files);
+    allFiles = files.map(f => {
+      const parts = f.name.split('.');
+      const ext = parts.length > 1 ? parts.pop().toLowerCase() : '-';
+      const relPath = f.webkitRelativePath || f.name;
+      const pathParts = relPath.split('/');
+      const depth = pathParts.length;
+      return {
+        name: f.name,
+        ext: ext,
+        size: f.size,
+        path: relPath,
+        depth: depth
+      };
+    });
+
+    searchInput.disabled = false;
+    copyBtn.disabled = false;
+    copyLinksBtn.disabled = false;
+    applyFilterAndSort();
+  });
+
+  searchInput.addEventListener('input', applyFilterAndSort);
+  includeSubfolders.addEventListener('change', applyFilterAndSort);
+
+  document.querySelectorAll('th[data-sort]').forEach(th => {
+    th.addEventListener('click', () => {
+      const col = th.getAttribute('data-sort');
+      if (sortCol === col) {
+        sortAsc = !sortAsc;
+      } else {
+        sortCol = col;
+        sortAsc = true;
+      }
+      applyFilterAndSort();
+    });
+  });
+
+  function applyFilterAndSort() {
+    const query = searchInput.value.toLowerCase().trim();
+    const showSub = includeSubfolders.checked;
+
+    filteredFiles = allFiles.filter(f => {
+      if (!showSub && f.depth > 2) return false;
+      if (f.name.startsWith('.')) return false;
+      if (!query) return true;
+      return f.name.toLowerCase().includes(query) || f.ext.includes(query);
+    });
+
+    filteredFiles.sort((a, b) => {
+      let valA = a[sortCol];
+      let valB = b[sortCol];
+      if (typeof valA === 'string') {
+        valA = valA.toLowerCase();
+        valB = valB.toLowerCase();
+      }
+      if (valA < valB) return sortAsc ? -1 : 1;
+      if (valA > valB) return sortAsc ? 1 : -1;
+      return 0;
+    });
+
+    renderTable();
+  }
+
+  function renderTable() {
+    const totalSize = filteredFiles.reduce((sum, f) => sum + f.size, 0);
+    statText.textContent = `Toplam ${filteredFiles.length} dosya listelendi (${formatSize(totalSize)})`;
+
+    if (filteredFiles.length === 0) {
+      fileList.innerHTML = '<tr><td colspan="4" class="empty">Eşleşen dosya bulunamadı.</td></tr>';
+      return;
+    }
+
+    fileList.innerHTML = filteredFiles.map(f => `
+      <tr>
+        <td><b>${escapeHtml(f.name)}</b></td>
+        <td><span class="badge">${escapeHtml(f.ext)}</span></td>
+        <td>${formatSize(f.size)}</td>
+        <td style="color: var(--muted); font-size: 12px;">${escapeHtml(f.path)}</td>
+      </tr>
+    `).join('');
+  }
+
+  function escapeHtml(str) {
+    return str.replace(/[&<>"']/g, m => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[m]));
+  }
+
+  copyBtn.addEventListener('click', () => {
+    const names = filteredFiles.map(f => f.name).join('\n');
+    navigator.clipboard.writeText(names).then(() => showToast('Dosya isimleri panoya kopyalandı!'));
+  });
+
+  copyLinksBtn.addEventListener('click', () => {
+    const links = filteredFiles.map(f => `<li><a href="${encodeURI(f.name)}">${escapeHtml(f.name)}</a></li>`).join('\n');
+    navigator.clipboard.writeText(`<ul>\n${links}\n</ul>`).then(() => showToast('HTML liste kodları panoya kopyalandı!'));
+  });
+</script>
+</body>
+</html>
