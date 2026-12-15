@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sevkiyat Rotaları - Dosya Listesi</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-hover: #273549;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --border: #334155;
+      --success: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 16px; min-height: 100vh; }
+    .container { max-width: 680px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+    h1 { font-size: 1.25rem; font-weight: 700; }
+    .subtitle { font-size: 0.85rem; color: var(--muted); margin-top: 2px; }
+    .refresh-btn { background: var(--card); color: var(--text); border: 1px solid var(--border); padding: 8px 12px; border-radius: 8px; font-size: 0.85rem; cursor: pointer; }
+    .search-box { width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--text); font-size: 0.95rem; margin-bottom: 16px; outline: none; }
+    .search-box:focus { border-color: var(--accent); }
+    .status { text-align: center; color: var(--muted); padding: 32px 16px; font-size: 0.95rem; }
+    .list { display: flex; flex-direction: column; gap: 10px; }
+    .item { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .item-title { font-size: 1rem; font-weight: 600; word-break: break-word; color: #fff; }
+    .item-meta { font-size: 0.8rem; color: var(--muted); }
+    .actions { display: flex; gap: 8px; }
+    .btn { flex: 1; text-align: center; text-decoration: none; padding: 10px 12px; border-radius: 8px; font-size: 0.9rem; font-weight: 600; border: none; cursor: pointer; }
+    .btn-open { background: var(--accent); color: #fff; }
+    .btn-open:active { background: var(--accent-hover); }
+    .btn-copy { background: transparent; color: var(--text); border: 1px solid var(--border); flex: 0 0 auto; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Sevkiyat Rotaları</h1>
+        <div class="subtitle" id="countText">Dosyalar yükleniyor...</div>
+      </div>
+      <button class="refresh-btn" onclick="loadFiles()">Yenile</button>
+    </header>
+
+    <input type="text" id="searchInput" class="search-box" placeholder="Rota veya dosya adı ara..." oninput="renderFiles()" />
+
+    <div id="status" class="status">GitHub deposu taranıyor...</div>
+    <div id="fileList" class="list"></div>
+  </div>
+
+  <script>
+    const OWNER = 'cekinilyas';
+    const REPO = 'Rota';
+    let htmlFiles = [];
+
+    async function loadFiles() {
+      const statusEl = document.getElementById('status');
+      const listEl = document.getElementById('fileList');
+      statusEl.style.display = 'block';
+      statusEl.textContent = 'Dosyalar yükleniyor...';
+      listEl.innerHTML = '';
+
+      try {
+        const res = await fetch(`https://api.github.com/repos/${OWNER}/${REPO}/contents/?t=${Date.now()}`);
+        if (!res.ok) throw new Error('Depo içeriği alınamadı.');
+        const data = await res.json();
+
+        htmlFiles = data.filter(item =>
+          item.type === 'file' &&
+          item.name.toLowerCase().endsWith('.html') &&
+          item.name.toLowerCase() !== 'index.html'
+        );
+
+        renderFiles();
+      } catch (err) {
+        statusEl.textContent = 'Hata: ' + err.message;
+      }
+    }
+
+    function formatTitle(filename) {
+      return filename.replace(/\.html$/i, '').replace(/[_-]+/g, ' ');
+    }
+
+    function copyLink(filename, btn) {
+      const url = new URL(encodeURIComponent(filename), window.location.href).href;
+      navigator.clipboard.writeText(url).then(() => {
+        const oldText = btn.textContent;
+        btn.textContent = 'Kopyalandı';
+        btn.style.borderColor = 'var(--success)';
+        btn.style.color = 'var(--success)';
+        setTimeout(() => {
+          btn.textContent = oldText;
+          btn.style.borderColor = 'var(--border)';
+          btn.style.color = 'var(--text)';
+        }, 1500);
+      });
+    }
+
+    function renderFiles() {
+      const query = document.getElementById('searchInput').value.toLowerCase().trim();
+      const statusEl = document.getElementById('status');
+      const listEl = document.getElementById('fileList');
+      const countEl = document.getElementById('countText');
+
+      const filtered = htmlFiles.filter(f => f.name.toLowerCase().includes(query));
+      countEl.textContent = `Toplam ${filtered.length} HTML dosyası`;
+
+      if (filtered.length === 0) {
+        statusEl.style.display = 'block';
+        statusEl.textContent = 'Gösterilecek HTML dosyası bulunamadı.';
+        listEl.innerHTML = '';
+        return;
+      }
+
+      statusEl.style.display = 'none';
+      listEl.innerHTML = filtered.map(file => {
+        const sizeKB = (file.size / 1024).toFixed(1);
+        const safeHref = encodeURIComponent(file.name);
+        return `
+          <div class="item">
+            <div>
+              <div class="item-title">${formatTitle(file.name)}</div>
+              <div class="item-meta">${file.name} • ${sizeKB} KB</div>
+            </div>
+            <div class="actions">
+              <a class="btn btn-open" href="./${safeHref}">Haritayı Aç</a>
+              <button class="btn btn-copy" onclick="copyLink('${file.name.replace(/'/g, "\\'")}', this)">Linki Kopyala</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    loadFiles();
+  </script>
+</body>
+</html>
